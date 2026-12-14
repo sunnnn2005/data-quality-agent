@@ -37,6 +37,15 @@ DATASETS = {
         description="Customer-level profile table used by marketing and retention models.",
         last_loaded_at=NOW - timedelta(hours=4),
     ),
+    "inventory_snapshot": DatasetSummary(
+        id="inventory_snapshot",
+        name="Daily Inventory Snapshot",
+        owner="warehouse-ops",
+        primary_key="snapshot_id",
+        expected_columns=["snapshot_id", "site_code", "item_code", "counted_units", "observed_at"],
+        description="Daily inventory counts used to reconcile stock before replenishment.",
+        last_loaded_at=NOW - timedelta(hours=50),
+    ),
 }
 
 
@@ -74,5 +83,19 @@ def load_dataset(dataset_id: str) -> pd.DataFrame:
                 ["cus_004", "d@example.com", None, "US", 8.5, NOW - timedelta(days=1), "legacy"],
             ],
             columns=["customer_id", "email", "signup_channel", "country", "lifetime_value", "updated_at", "legacy_segment"],
+        )
+    if dataset_id == "inventory_snapshot":
+        observed_at = NOW - timedelta(hours=52)
+        return pd.DataFrame(
+            [
+                ["0001", "DEMO-EAST", "item_a", 16, observed_at],
+                ["0002", "DEMO-EAST", "item_b", 18, observed_at],
+                ["0003", "DEMO-EAST", "item_c", 20, observed_at],
+                ["0004", "DEMO-WEST", "item_a", 17, observed_at],
+                ["0005", "DEMO-WEST", "item_b", 19, observed_at],
+                ["0006", "DEMO-WEST", "item_c", 21, observed_at],
+            ],
+            # Simulate the producer renaming counted_units without updating the contract.
+            columns=["snapshot_id", "site_code", "item_code", "qty_counted", "observed_at"],
         )
     raise KeyError(dataset_id)

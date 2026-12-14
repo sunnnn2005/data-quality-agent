@@ -1,5 +1,7 @@
+from datetime import timedelta
+
 from app.agent import DataQualityAgent
-from app.data import DATASETS, load_dataset
+from app.data import DATASETS, NOW, load_dataset
 from app.models import LLMAssessment
 from app.tool_agent import DataQualityToolbox, LLMDataQualityAgent
 from app.traces import RunTraceStore
@@ -41,6 +43,28 @@ def test_customer_profiles_detects_schema_drift_and_missing_fields():
     assert "schema_drift" in checks
     assert "missing_values" in checks
     assert any("schema migration" in cause.lower() for cause in report.likely_causes)
+
+
+def test_inventory_snapshot_flags_stale_and_drift_independently():
+    dataset = DATASETS["inventory_snapshot"]
+    old_extract = load_dataset(dataset.id)
+    fresh_dataset = dataset.model_copy(update={"last_loaded_at": NOW - timedelta(hours=2)})
+    fixed_extract = old_extract.rename(columns={"qty_counted": "counted_units"})
+    agent = DataQualityAgent()
+
+    def checks(summary, frame):
+        return {finding.check_name for finding in agent.analyze(summary, frame).findings}
+
+    drift = {"schema_required_columns", "schema_drift"}
+    freshness = {"freshness_sla"}
+    assert checks(dataset, old_extract) == drift | freshness
+    assert checks(fresh_dataset, old_extract) == drift
+    assert checks(dataset, fixed_extract) == freshness
+    healthy = agent.analyze(fresh_dataset, fixed_extract)
+    assert healthy.findings == []
+    assert healthy.status == "PASS"
+    assert healthy.quality_score == 100
+    assert healthy.row_count == 6
 
 
 def test_agent_trace_records_tool_calls():

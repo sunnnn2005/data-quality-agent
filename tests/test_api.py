@@ -24,8 +24,29 @@ def test_dataset_catalog():
 
     assert response.status_code == 200
     payload = response.json()
-    assert len(payload) == 3
-    assert {dataset["id"] for dataset in payload} >= {"orders_daily", "payments_events", "customer_profiles"}
+    assert len(payload) == 4
+    assert {dataset["id"] for dataset in payload} == {
+        "orders_daily", "payments_events", "customer_profiles", "inventory_snapshot",
+    }
+
+
+def test_inventory_snapshot_detects_stale_extract_and_renamed_column():
+    profile = client.get("/datasets/inventory_snapshot/profile")
+    assert profile.status_code == 200
+    assert profile.json()["row_count"] == 6
+    columns = {column["column"] for column in profile.json()["columns"]}
+    assert {"snapshot_id", "qty_counted"} <= columns
+    assert "counted_units" not in columns
+
+    report = client.post("/datasets/inventory_snapshot/quality-report")
+    assert report.status_code == 200
+    payload = report.json()
+    assert payload["status"] == "FAIL"
+    assert payload["row_count"] == 6
+    findings = {finding["check_name"]: finding["evidence"] for finding in payload["findings"]}
+    assert findings["schema_required_columns"] == {"missing_columns": ["counted_units"]}
+    assert findings["schema_drift"] == {"unexpected_columns": ["qty_counted"]}
+    assert findings["freshness_sla"]["age_hours"] == 50
 
 
 def test_profile_endpoint_returns_column_profiles():
